@@ -17,25 +17,10 @@ from inscriptis.html_properties import (
 )
 from inscriptis.model.html_element import HtmlElement
 
-# upper limit for length specifications to prevent
-# unbound memory allocation by malformed HTML.
+# upper limits for length specifications to prevent
+# quadratic-time matching and unbound memory allocation by malformed HTML.
 MAX_EM_LEN = 100000
 MAX_CSS_LEN = 150
-
-# The CSS length units that are supported by Inscriptis
-# and their approximate conversion factors.
-CSS_UNIT_TO_EM = {
-    "px": 1 / 8,
-    "pt": 96 / 72 / 8,
-    "pc": 16 / 8,
-    "in": 96 / 8,
-    "cm": 96 / 2.54 / 8,
-    "mm": 96 / 25.4 / 8,
-    "q": 96 / 101.6 / 8,
-    "em": 1,
-    "rem": 1,
-    "ex": 0.5,
-}
 
 
 class CssParse:
@@ -46,12 +31,7 @@ class CssParse:
     """
 
     # used to separate value and unit from each other
-    RE_UNIT = re_compile(
-        r"[ \t]*"
-        r"(-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))"
-        r"(" + "|".join(CSS_UNIT_TO_EM.keys()) + r")"
-        r"[ \t]*"
-    )
+    RE_UNIT = re_compile(r"(-?[0-9.]+)(\w+)")
 
     @staticmethod
     def attr_style(style_attribute: str, html_element: HtmlElement):
@@ -87,15 +67,19 @@ class CssParse:
         Returns:
             the length in em.
 
+        Raises:
+            ValueError: if no value and unit can be read from the length, as for
+                        a unitless ``0``, so the declaration is skipped.
+
         """
-        if len(length) > MAX_CSS_LEN:
-            return 0
-        if _m := CssParse.RE_UNIT.fullmatch(length.lower()):
-            value = float(_m.group(1))
-            unit = _m.group(2)
-            value *= CSS_UNIT_TO_EM[unit]
-            return min(round(value), MAX_EM_LEN)
-        return 0
+        if len(length) > MAX_CSS_LEN or not (_m := CssParse.RE_UNIT.search(length)):
+            raise ValueError(length)
+        value = float(_m.group(1))
+        unit = _m.group(2)
+
+        if unit not in ("em", "qem", "rem"):
+            value /= 8
+        return min(round(value), MAX_EM_LEN)
 
     # ------------------------------------------------------------------------
     # css styles
@@ -125,17 +109,20 @@ class CssParse:
     @staticmethod
     def attr_margin_top(value: str, html_element: HtmlElement):
         """Apply the given top margin."""
-        html_element.margin_before = CssParse._get_em(value)
+        with suppress(ValueError):
+            html_element.margin_before = CssParse._get_em(value)
 
     @staticmethod
     def attr_margin_bottom(value: str, html_element: HtmlElement):
         """Apply the provided bottom margin."""
-        html_element.margin_after = CssParse._get_em(value)
+        with suppress(ValueError):
+            html_element.margin_after = CssParse._get_em(value)
 
     @staticmethod
     def attr_padding_left(value: str, html_element: HtmlElement):
         """Apply the given left padding_inline."""
-        html_element.padding_inline = CssParse._get_em(value)
+        with suppress(ValueError):
+            html_element.padding_inline = CssParse._get_em(value)
 
     @staticmethod
     def attr_horizontal_align(value: str, html_element: HtmlElement):
